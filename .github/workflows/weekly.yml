@@ -68,7 +68,15 @@ jobs:
             echo "Geen nieuwe gegevens."
           else
             git commit -m "Data bijgewerkt $(date +%Y-%m-%d)"
-            git push
+            # main kan intussen veranderd zijn (bv. een gemergde PR): eerst rebasen, dan pushen.
+            for poging in 1 2 3; do
+              git pull --rebase origin main && git push origin HEAD:main && exit 0
+              echo "Push mislukt (poging $poging), opnieuw proberen..."
+              git rebase --abort 2>/dev/null || true
+              sleep 5
+            done
+            echo "Pushen is na 3 pogingen niet gelukt." >&2
+            exit 1
           fi
 
   deploy:
