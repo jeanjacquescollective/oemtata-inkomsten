@@ -46,11 +46,6 @@ jobs:
       - name: Transacties ophalen bij eb online
         run: node scripts/fetch.mjs
 
-      - name: Verwerken en site-data bouwen
-        run: |
-          node scripts/import.mjs
-          node scripts/build.mjs
-
       - name: Screenshot bewaren bij een fout
         if: failure()
         uses: actions/upload-artifact@v4
@@ -59,25 +54,30 @@ jobs:
           path: import/fout.png
           if-no-files-found: ignore
 
-      - name: Wijzigingen committen
+      - name: Verwerken, committen en pushen
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs store
-          if git diff --cached --quiet; then
-            echo "Geen nieuwe gegevens."
-          else
+          # De bestanden zijn versleuteld, dus git kan ze nooit samenvoegen. Daarom bij
+          # elke poging vertrekken van de nieuwste main en de data daarop opnieuw bouwen.
+          # import/ staat in .gitignore: de opgehaalde CSV's blijven staan bij de reset.
+          for poging in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            node scripts/import.mjs
+            node scripts/build.mjs
+            git add docs store
+            if git diff --cached --quiet; then
+              echo "Geen nieuwe gegevens."
+              exit 0
+            fi
             git commit -m "Data bijgewerkt $(date +%Y-%m-%d)"
-            # main kan intussen veranderd zijn (bv. een gemergde PR): eerst rebasen, dan pushen.
-            for poging in 1 2 3; do
-              git pull --rebase origin main && git push origin HEAD:main && exit 0
-              echo "Push mislukt (poging $poging), opnieuw proberen..."
-              git rebase --abort 2>/dev/null || true
-              sleep 5
-            done
-            echo "Pushen is na 3 pogingen niet gelukt." >&2
-            exit 1
-          fi
+            git push origin HEAD:main && exit 0
+            echo "Push mislukt (poging $poging), opnieuw proberen..."
+            sleep 5
+          done
+          echo "Pushen is na 3 pogingen niet gelukt." >&2
+          exit 1
 
   deploy:
     needs: update
